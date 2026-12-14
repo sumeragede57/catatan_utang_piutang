@@ -27,8 +27,21 @@ void main() {
       expect(find.byType(DebtListPage), findsOneWidget);
       expect(find.text('Catatan Utang Piutang'), findsOneWidget);
       expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.add), findsNothing);
-      expect(find.byIcon(Icons.refresh), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(FloatingAppHeader),
+          matching: find.byIcon(Icons.add),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(FloatingAppHeader),
+          matching: find.byIcon(Icons.refresh),
+        ),
+        findsNothing,
+      );
+      expect(find.byType(FloatingActionButton), findsOneWidget);
 
       final theme = Theme.of(tester.element(find.byType(DebtListPage)));
       expect(theme.brightness, Brightness.light);

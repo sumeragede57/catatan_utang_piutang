@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'pages/debt_list_page.dart';
+import 'services/debt_storage_service.dart';
 import 'theme/app_theme.dart';
 
 Future<void> main() async {
@@ -12,9 +13,14 @@ Future<void> main() async {
 }
 
 class CatatanUtangPiutangApp extends StatelessWidget {
-  const CatatanUtangPiutangApp({super.key, required this.themeController});
+  const CatatanUtangPiutangApp({
+    super.key,
+    required this.themeController,
+    this.storageService,
+  });
 
   final AppThemeController themeController;
+  final DebtStorageService? storageService;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +40,10 @@ class CatatanUtangPiutangApp extends StatelessWidget {
               child: child ?? const SizedBox.shrink(),
             );
           },
-          home: DebtListPage(themeController: themeController),
+          home: DebtListPage(
+            themeController: themeController,
+            storageService: storageService,
+          ),
         );
       },
     );
