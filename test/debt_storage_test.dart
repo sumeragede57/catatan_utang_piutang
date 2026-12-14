@@ -186,5 +186,75 @@ void main() {
       expect(id1, isNot('rec_existing'));
       expect(id2, isNot(id1));
     });
+
+    test('updateRecord menolak edit catatan lunas dan mengizinkan setelah setPaidStatus(false)', () async {
+      final service = DebtStorageService();
+      const paidRecord = DebtRecord(
+        id: 'rec_paid_lock',
+        friendName: 'Putu',
+        type: DebtRecord.typeTemanBerutang,
+        amount: 120000,
+        date: '2026-12-12',
+        note: 'Talangan buku',
+        isPaid: true,
+      );
+      await service.saveRecords(const <DebtRecord>[paidRecord]);
+
+      await expectLater(
+        service.updateRecord(paidRecord.copyWith(amount: 200000)),
+        throwsA(isA<DebtStorageException>()),
+      );
+
+      final unchanged = await service.loadRecords();
+      expect(unchanged.single.amount, 120000);
+      expect(unchanged.single.isPaid, isTrue);
+
+      final unpaid = await service.setPaidStatus(paidRecord.id, isPaid: false);
+      expect(unpaid.isPaid, isFalse);
+
+      await service.updateRecord(unpaid.copyWith(amount: 200000));
+      final afterEdit = await service.loadRecords();
+      expect(afterEdit.single.id, 'rec_paid_lock');
+      expect(afterEdit.single.amount, 200000);
+      expect(afterEdit.single.isPaid, isFalse);
+    });
+
+    test(
+      'updateRecord menolak edit catatan lunas dan mengizinkan setelah setPaidStatus(false)',
+      () async {
+        final service = DebtStorageService();
+        const paidRecord = DebtRecord(
+          id: 'rec_paid_lock',
+          friendName: 'Putu',
+          type: DebtRecord.typeTemanBerutang,
+          amount: 120000,
+          date: '2026-12-12',
+          note: 'Talangan buku',
+          isPaid: true,
+        );
+        await service.saveRecords(const <DebtRecord>[paidRecord]);
+
+        await expectLater(
+          service.updateRecord(paidRecord.copyWith(amount: 200000)),
+          throwsA(isA<DebtStorageException>()),
+        );
+
+        final unchanged = await service.loadRecords();
+        expect(unchanged.single.amount, 120000);
+        expect(unchanged.single.isPaid, isTrue);
+
+        final unpaid = await service.setPaidStatus(
+          paidRecord.id,
+          isPaid: false,
+        );
+        expect(unpaid.isPaid, isFalse);
+
+        await service.updateRecord(unpaid.copyWith(amount: 200000));
+        final afterEdit = await service.loadRecords();
+        expect(afterEdit.single.id, 'rec_paid_lock');
+        expect(afterEdit.single.amount, 200000);
+        expect(afterEdit.single.isPaid, isFalse);
+      },
+    );
   });
 }

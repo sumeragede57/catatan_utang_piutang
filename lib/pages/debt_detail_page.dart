@@ -87,7 +87,7 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
   }
 
   Future<void> _openEditForm() async {
-    if (_isBusy) {
+    if (_isBusy || _record.isPaid) {
       return;
     }
     setState(() {
@@ -158,16 +158,10 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
     });
 
     try {
-      final records = await _storageService.loadRecords();
-      final index = records.indexWhere((item) => item.id == _record.id);
-      if (index == -1) {
-        throw const DebtStorageException('Catatan tidak ditemukan.');
-      }
-      final updatedRecord = records[index].copyWith(isPaid: true);
-      final updatedRecords = List<DebtRecord>.of(records)
-        ..[index] = updatedRecord;
-
-      await _storageService.saveRecords(updatedRecords);
+      final updatedRecord = await _storageService.setPaidStatus(
+        _record.id,
+        isPaid: true,
+      );
       if (!mounted) {
         return;
       }
@@ -203,6 +197,94 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
         ..showSnackBar(
           const SnackBar(
             content: Text('Terjadi kesalahan saat memperbarui status lunas.'),
+          ),
+        );
+    }
+  }
+
+  Future<void> _cancelPaidStatus() async {
+    if (_isBusy || _isConfirmDialogOpen || !_record.isPaid) {
+      return;
+    }
+
+    _isConfirmDialogOpen = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Batalkan Pelunasan?'),
+          content: Text(
+            'Catatan ${_record.friendName} sebesar '
+            'Rp${_rupiahNumberFormat.format(_record.amount)} akan dikembalikan '
+            'ke status belum lunas, dapat diedit kembali, dan masuk ke ringkasan.',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('confirm_cancel_unpaid_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              key: const Key('confirm_unpaid_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Batalkan Pelunasan'),
+            ),
+          ],
+        );
+      },
+    );
+    _isConfirmDialogOpen = false;
+
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _isBusy = true;
+    });
+
+    try {
+      final updatedRecord = await _storageService.setPaidStatus(
+        _record.id,
+        isPaid: false,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _record = updatedRecord;
+        _hasChanges = true;
+        _isBusy = false;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Pelunasan catatan berhasil dibatalkan.'),
+          ),
+        );
+    } on DebtStorageException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isBusy = false;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isBusy = false;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Terjadi kesalahan saat membatalkan pelunasan.'),
           ),
         );
     }
@@ -433,6 +515,38 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                     ],
                   ),
                 ),
+                if (isPaid) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    key: const Key('detail_paid_readonly_banner'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.pill,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.lock_outline_rounded,
+                          size: 16,
+                          color: colors.textSecondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Catatan lunas bersifat hanya-baca. Batalkan pelunasan untuk mengedit.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 Row(
                   key: const Key('detail_action_row'),
@@ -472,33 +586,69 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                    ],
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: OutlinedButton(
-                          key: const Key('detail_edit_button'),
-                          onPressed: _isBusy ? null : _openEditForm,
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                          child: const FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.edit_outlined, size: 18),
-                                SizedBox(width: 6),
-                                Text(
-                                  'Edit',
-                                  style: TextStyle(fontWeight: FontWeight.w600),
-                                ),
-                              ],
+                      Expanded(
+                        child: SizedBox(
+                          height: 48,
+                          child: OutlinedButton(
+                            key: const Key('detail_edit_button'),
+                            onPressed: _isBusy ? null : _openEditForm,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
+                            child: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.edit_outlined, size: 18),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Edit',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
+                    ] else ...[
+                      Expanded(
+                        flex: 2,
+                        child: SizedBox(
+                          height: 48,
+                          child: OutlinedButton(
+                            key: const Key('detail_cancel_paid_button'),
+                            onPressed: _isBusy ? null : _cancelPaidStatus,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                            ),
+                            child: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.undo_rounded, size: 18),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Batalkan Pelunasan',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(width: 8),
                     Expanded(
                       child: SizedBox(

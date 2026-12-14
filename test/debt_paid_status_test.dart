@@ -201,4 +201,108 @@ void main() {
     final debtRecord = stored.firstWhere((r) => r.id == 'rec_debt_100');
     expect(debtRecord.isPaid, isFalse);
   });
+
+  testWidgets(
+    'Batalkan pelunasan mengembalikan status belum lunas, membuka Edit, memperbarui ringkasan, dan tetap tersimpan saat dibuka ulang',
+    (WidgetTester tester) async {
+      final paidDebt = unpaidDebt.copyWith(isPaid: true);
+      await pumpWithInitialRecords(tester, <DebtRecord>[
+        paidDebt,
+        unpaidReceivable,
+      ]);
+
+      // Awalnya utang Rp0 karena sudah lunas, piutang Rp250.000.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('summary_debt_card')),
+          matching: find.text('Rp0'),
+        ),
+        findsOneWidget,
+      );
+
+      // Buka detail catatan lunas: Edit tersembunyi, Batalkan Pelunasan & Hapus tampil.
+      await tester.tap(find.byKey(const Key('record_card_rec_debt_100')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('detail_edit_button')), findsNothing);
+      expect(
+        find.byKey(const Key('detail_cancel_paid_button')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('detail_delete_button')), findsOneWidget);
+
+      // Klik Batalkan Pelunasan lalu pilih Batal -> tetap lunas & read-only.
+      await tester.ensureVisible(
+        find.byKey(const Key('detail_cancel_paid_button')),
+      );
+      await tester.tap(find.byKey(const Key('detail_cancel_paid_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('Batalkan Pelunasan?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('confirm_cancel_unpaid_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('detail_edit_button')), findsNothing);
+
+      // Klik Batalkan Pelunasan lalu konfirmasi -> kembali belum lunas & bisa diedit.
+      await tester.tap(find.byKey(const Key('detail_cancel_paid_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_unpaid_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Pelunasan catatan berhasil dibatalkan.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('detail_edit_button')), findsOneWidget);
+      expect(find.byKey(const Key('detail_mark_paid_button')), findsOneWidget);
+      expect(find.byKey(const Key('detail_cancel_paid_button')), findsNothing);
+
+      // Tunggu snackbar selesai tampil sebelum mengetuk tombol Edit.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // Edit nominal catatan yang sudah dibatalkan pelunasannya menjadi 150000.
+      await tester.ensureVisible(find.byKey(const Key('detail_edit_button')));
+      await tester.tap(find.byKey(const Key('detail_edit_button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('form_amount')), '150000');
+      await tester.ensureVisible(find.byKey(const Key('form_submit_button')));
+      await tester.tap(find.byKey(const Key('form_submit_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_save_button')));
+      await tester.pumpAndSettle();
+
+      // Kembali ke daftar: ringkasan Utang saya otomatis menjadi Rp150.000.
+      await tester.tap(find.byTooltip('Kembali'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('summary_debt_card')),
+          matching: find.text('Rp150.000'),
+        ),
+        findsOneWidget,
+      );
+
+      // Simulasi tutup aplikasi dan buka ulang: status & nominal tetap tersimpan.
+      final reopenedController = AppThemeController();
+      await reopenedController.loadThemeMode();
+      await tester.pumpWidget(
+        CatatanUtangPiutangApp(
+          key: const ValueKey<String>('reopened_after_cancel_paid'),
+          themeController: reopenedController,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('summary_debt_card')),
+          matching: find.text('Rp150.000'),
+        ),
+        findsOneWidget,
+      );
+      final persisted = await DebtStorageService().loadRecords();
+      final updatedDebt = persisted.firstWhere((r) => r.id == 'rec_debt_100');
+      expect(updatedDebt.isPaid, isFalse);
+      expect(updatedDebt.amount, 150000);
+    },
+  );
 }

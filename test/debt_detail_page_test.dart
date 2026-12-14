@@ -124,30 +124,62 @@ void main() {
       expect(updated.amount, 175000);
       expect(updated.isPaid, isFalse);
 
-      // Verifikasi edit catatan yang sudah lunas tetap mempertahankan isPaid == true.
+      // Catatan lunas bersifat read-only: tombol Edit tersembunyi, tersedia Batalkan Pelunasan & Hapus.
       await tester.tap(find.byKey(const Key('record_card_rec_paid_002')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const Key('detail_edit_button')));
-      await tester.tap(find.byKey(const Key('detail_edit_button')));
+      expect(find.byKey(const Key('detail_edit_button')), findsNothing);
+      expect(
+        find.byKey(const Key('detail_paid_readonly_banner')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const Key('detail_cancel_paid_button')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('detail_delete_button')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Form edit mencegah pengeditan catatan lunas jika dibuka langsung pada level UI',
+    (WidgetTester tester) async {
+      const paidRecord = DebtRecord(
+        id: 'rec_paid_direct',
+        friendName: 'Putu',
+        type: DebtRecord.typeTemanBerutang,
+        amount: 50000,
+        date: '2026-12-09',
+        note: 'Beli pulpen',
+        isPaid: true,
+      );
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        DebtStorageService.storageKey: jsonEncode(<Map<String, dynamic>>[
+          paidRecord.toJson(),
+        ]),
+      });
+
+      final controller = AppThemeController();
+      await controller.loadThemeMode();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: DebtFormPage(
+            themeController: controller,
+            initialRecord: paidRecord,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
-      await tester.enterText(
-        find.byKey(const Key('form_note')),
-        'Beli pulpen dan buku',
+      expect(
+        find.byKey(const Key('form_paid_readonly_banner')),
+        findsOneWidget,
       );
-      await tester.ensureVisible(find.byKey(const Key('form_submit_button')));
-      await tester.tap(find.byKey(const Key('form_submit_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('confirm_save_button')));
-      await tester.pumpAndSettle();
-
-      final storedAfterPaidEdit = await DebtStorageService().loadRecords();
-      final editedPaid = storedAfterPaidEdit.firstWhere(
-        (r) => r.id == 'rec_paid_002',
+      final submitButton = tester.widget<ElevatedButton>(
+        find.byKey(const Key('form_submit_button')),
       );
-      expect(editedPaid.id, 'rec_paid_002');
-      expect(editedPaid.isPaid, isTrue);
-      expect(editedPaid.note, 'Beli pulpen dan buku');
+      expect(submitButton.onPressed, isNull);
     },
   );
 

@@ -42,6 +42,9 @@ class _DebtFormPageState extends State<DebtFormPage> {
   bool _isConfirmDialogOpen = false;
   bool _isSaving = false;
 
+  bool get _isReadOnlyPaid => widget.initialRecord?.isPaid == true;
+  bool get _isFormDisabled => _isSaving || _isReadOnlyPaid;
+
   @override
   void initState() {
     super.initState();
@@ -75,7 +78,7 @@ class _DebtFormPageState extends State<DebtFormPage> {
   }
 
   Future<void> _pickDate() async {
-    if (_isSaving) {
+    if (_isFormDisabled) {
       return;
     }
     final picked = await showDatePicker(
@@ -134,6 +137,19 @@ class _DebtFormPageState extends State<DebtFormPage> {
 
   Future<void> _onSubmitPressed() async {
     if (_isSaving || _isConfirmDialogOpen) {
+      return;
+    }
+    if (_isReadOnlyPaid) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Catatan yang sudah lunas tidak dapat diedit. '
+              'Batalkan pelunasan terlebih dahulu.',
+            ),
+          ),
+        );
       return;
     }
     FocusScope.of(context).unfocus();
@@ -208,11 +224,14 @@ class _DebtFormPageState extends State<DebtFormPage> {
     });
 
     try {
-      final currentRecords = await _storageService.loadRecords();
-      final List<DebtRecord> updatedRecords;
-
       final existing = widget.initialRecord;
       if (existing != null) {
+        if (existing.isPaid) {
+          throw const DebtStorageException(
+            'Catatan yang sudah lunas bersifat hanya-baca dan tidak dapat diedit. '
+            'Batalkan pelunasan terlebih dahulu.',
+          );
+        }
         final edited = existing.copyWith(
           friendName: friendName,
           type: type,
@@ -220,16 +239,9 @@ class _DebtFormPageState extends State<DebtFormPage> {
           date: date,
           note: note,
         );
-        final index = currentRecords.indexWhere(
-          (item) => item.id == existing.id,
-        );
-        if (index == -1) {
-          throw const DebtStorageException(
-            'Catatan yang akan diubah tidak ditemukan.',
-          );
-        }
-        updatedRecords = List<DebtRecord>.of(currentRecords)..[index] = edited;
+        await _storageService.updateRecord(edited);
       } else {
+        final currentRecords = await _storageService.loadRecords();
         final newId = _storageService.generateUniqueId(currentRecords);
         final newRecord = DebtRecord(
           id: newId,
@@ -239,10 +251,9 @@ class _DebtFormPageState extends State<DebtFormPage> {
           date: date,
           note: note,
         );
-        updatedRecords = <DebtRecord>[newRecord, ...currentRecords];
+        final updatedRecords = <DebtRecord>[newRecord, ...currentRecords];
+        await _storageService.saveRecords(updatedRecords);
       }
-
-      await _storageService.saveRecords(updatedRecords);
       if (!mounted) {
         return;
       }
@@ -313,6 +324,35 @@ class _DebtFormPageState extends State<DebtFormPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (_isReadOnlyPaid) ...[
+                    Container(
+                      key: const Key('form_paid_readonly_banner'),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: colors.pill,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.lock_outline_rounded,
+                            size: 18,
+                            color: colors.textSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Catatan lunas bersifat hanya-baca. Batalkan pelunasan terlebih dahulu untuk mengedit.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   Text(
                     'Nama Teman',
                     style: theme.textTheme.labelLarge?.copyWith(
@@ -324,7 +364,7 @@ class _DebtFormPageState extends State<DebtFormPage> {
                   TextFormField(
                     key: const Key('form_friend_name'),
                     controller: _friendNameController,
-                    enabled: !_isSaving,
+                    enabled: !_isFormDisabled,
                     textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
                       hintText: 'Masukkan nama teman',
@@ -350,7 +390,7 @@ class _DebtFormPageState extends State<DebtFormPage> {
                     child: RadioGroup<String>(
                       groupValue: _selectedType,
                       onChanged: (value) {
-                        if (_isSaving || value == null) {
+                        if (_isFormDisabled || value == null) {
                           return;
                         }
                         setState(() {
@@ -398,7 +438,7 @@ class _DebtFormPageState extends State<DebtFormPage> {
                   TextFormField(
                     key: const Key('form_amount'),
                     controller: _amountController,
-                    enabled: !_isSaving,
+                    enabled: !_isFormDisabled,
                     keyboardType: TextInputType.number,
                     textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
@@ -419,14 +459,14 @@ class _DebtFormPageState extends State<DebtFormPage> {
                   TextFormField(
                     key: const Key('form_date'),
                     controller: _dateController,
-                    enabled: !_isSaving,
+                    enabled: !_isFormDisabled,
                     readOnly: true,
                     onTap: _pickDate,
                     decoration: InputDecoration(
                       hintText: 'yyyy-MM-dd',
                       suffixIcon: IconButton(
                         key: const Key('form_date_picker_button'),
-                        onPressed: _isSaving ? null : _pickDate,
+                        onPressed: _isFormDisabled ? null : _pickDate,
                         tooltip: 'Pilih Tanggal',
                         icon: Icon(
                           Icons.calendar_today_outlined,
@@ -448,7 +488,7 @@ class _DebtFormPageState extends State<DebtFormPage> {
                   TextFormField(
                     key: const Key('form_note'),
                     controller: _noteController,
-                    enabled: !_isSaving,
+                    enabled: !_isFormDisabled,
                     minLines: 3,
                     maxLines: 5,
                     textInputAction: TextInputAction.newline,
@@ -463,7 +503,7 @@ class _DebtFormPageState extends State<DebtFormPage> {
                     height: 52,
                     child: ElevatedButton(
                       key: const Key('form_submit_button'),
-                      onPressed: _isSaving ? null : _onSubmitPressed,
+                      onPressed: _isFormDisabled ? null : _onSubmitPressed,
                       child: _isSaving
                           ? SizedBox(
                               width: 20,

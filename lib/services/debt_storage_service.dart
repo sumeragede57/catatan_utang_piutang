@@ -86,6 +86,55 @@ class DebtStorageService {
     }
   }
 
+  Future<List<DebtRecord>> updateRecord(DebtRecord updatedRecord) async {
+    final currentRecords = await loadRecords();
+    final index = currentRecords.indexWhere(
+      (item) => item.id == updatedRecord.id,
+    );
+    if (index == -1) {
+      throw const DebtStorageException(
+        'Catatan yang akan diubah tidak ditemukan.',
+      );
+    }
+
+    final existing = currentRecords[index];
+    if (existing.isPaid) {
+      throw const DebtStorageException(
+        'Catatan yang sudah lunas bersifat hanya-baca dan tidak dapat diedit. '
+        'Batalkan pelunasan terlebih dahulu.',
+      );
+    }
+
+    final sanitized = existing.copyWith(
+      friendName: updatedRecord.friendName,
+      type: updatedRecord.type,
+      amount: updatedRecord.amount,
+      date: updatedRecord.date,
+      note: updatedRecord.note,
+    );
+    final updatedRecords = List<DebtRecord>.of(currentRecords)
+      ..[index] = sanitized;
+    await saveRecords(updatedRecords);
+    return updatedRecords;
+  }
+
+  Future<DebtRecord> setPaidStatus(
+    String recordId, {
+    required bool isPaid,
+  }) async {
+    final currentRecords = await loadRecords();
+    final index = currentRecords.indexWhere((item) => item.id == recordId);
+    if (index == -1) {
+      throw const DebtStorageException('Catatan tidak ditemukan.');
+    }
+
+    final updatedRecord = currentRecords[index].copyWith(isPaid: isPaid);
+    final updatedRecords = List<DebtRecord>.of(currentRecords)
+      ..[index] = updatedRecord;
+    await saveRecords(updatedRecords);
+    return updatedRecord;
+  }
+
   String generateUniqueId(Iterable<DebtRecord> existingRecords) {
     final existingIds = existingRecords.map((record) => record.id).toSet();
     while (true) {
