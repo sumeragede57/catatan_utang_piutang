@@ -46,6 +46,7 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
   late DebtRecord _record;
   bool _hasChanges = false;
   bool _isBusy = false;
+  bool _isConfirmDialogOpen = false;
 
   @override
   void initState() {
@@ -113,6 +114,92 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
           _isBusy = false;
         });
       }
+    }
+  }
+
+  Future<void> _markAsPaid() async {
+    if (_isBusy || _isConfirmDialogOpen || _record.isPaid) {
+      return;
+    }
+
+    _isConfirmDialogOpen = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Tandai Lunas?'),
+          content: Text(
+            'Tandai catatan ${_record.friendName} sebesar '
+            'Rp${_rupiahNumberFormat.format(_record.amount)} sebagai lunas?',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('confirm_cancel_paid_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              key: const Key('confirm_mark_paid_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Tandai Lunas'),
+            ),
+          ],
+        );
+      },
+    );
+    _isConfirmDialogOpen = false;
+
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _isBusy = true;
+    });
+
+    try {
+      final records = await _storageService.loadRecords();
+      final index = records.indexWhere((item) => item.id == _record.id);
+      if (index == -1) {
+        throw const DebtStorageException('Catatan tidak ditemukan.');
+      }
+      final updatedRecord = records[index].copyWith(isPaid: true);
+      final updatedRecords = List<DebtRecord>.of(records)
+        ..[index] = updatedRecord;
+
+      await _storageService.saveRecords(updatedRecords);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _record = updatedRecord;
+        _hasChanges = true;
+        _isBusy = false;
+      });
+    } on DebtStorageException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isBusy = false;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isBusy = false;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Terjadi kesalahan saat memperbarui status lunas.'),
+          ),
+        );
     }
   }
 
@@ -253,10 +340,25 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 16),
+                if (!isPaid) ...[
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    height: 52,
+                    child: ElevatedButton.icon(
+                      key: const Key('detail_mark_paid_button'),
+                      onPressed: _isBusy ? null : _markAsPaid,
+                      icon: const Icon(Icons.check_circle_outline_rounded),
+                      label: const Text(
+                        'Tandai Lunas',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
                 SizedBox(
                   height: 52,
-                  child: ElevatedButton.icon(
+                  child: OutlinedButton.icon(
                     key: const Key('detail_edit_button'),
                     onPressed: _isBusy ? null : _openEditForm,
                     icon: const Icon(Icons.edit_outlined),
