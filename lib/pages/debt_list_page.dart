@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/debt_record.dart';
 import '../services/debt_storage_service.dart';
 import '../theme/app_theme.dart';
+import 'debt_detail_page.dart';
 import 'debt_form_page.dart';
 
 enum DebtFilter { semua, utang, piutang, lunas }
@@ -181,30 +182,28 @@ class _DebtListPageState extends State<DebtListPage> {
   }
 
   Future<void> _handleOpenDetail(DebtRecord record) async {
+    final bool? changed;
     if (widget.onOpenDetail != null) {
-      final changed = await widget.onOpenDetail!(
+      changed = await widget.onOpenDetail!(
         context,
         record,
         List<DebtRecord>.unmodifiable(_records),
       );
-      if (changed == true && mounted) {
-        await _loadRecords();
-      }
-      return;
-    }
-
-    if (!mounted) {
-      return;
-    }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Halaman detail catatan akan tersedia di tahap berikutnya.',
+    } else {
+      changed = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => DebtDetailPage(
+            record: record,
+            themeController: widget.themeController,
+            storageService: _storageService,
           ),
         ),
       );
+    }
+
+    if (changed == true && mounted) {
+      await _loadRecords();
+    }
   }
 
   @override

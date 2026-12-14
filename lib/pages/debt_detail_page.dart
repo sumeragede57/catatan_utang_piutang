@@ -1,0 +1,310 @@
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../models/debt_record.dart';
+import '../services/debt_storage_service.dart';
+import '../theme/app_theme.dart';
+import 'debt_form_page.dart';
+
+class DebtDetailPage extends StatefulWidget {
+  const DebtDetailPage({
+    super.key,
+    required this.record,
+    required this.themeController,
+    this.storageService,
+  });
+
+  final DebtRecord record;
+  final AppThemeController themeController;
+  final DebtStorageService? storageService;
+
+  @override
+  State<DebtDetailPage> createState() => _DebtDetailPageState();
+}
+
+class _DebtDetailPageState extends State<DebtDetailPage> {
+  static final NumberFormat _rupiahNumberFormat = NumberFormat(
+    '#,##0',
+    'id_ID',
+  );
+  static const List<String> _indonesianMonths = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+
+  late final DebtStorageService _storageService;
+  late DebtRecord _record;
+  bool _hasChanges = false;
+  bool _isBusy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _storageService = widget.storageService ?? DebtStorageService();
+    _record = widget.record;
+  }
+
+  String _formatDate(String isoDate) {
+    final parsed = DateTime.tryParse(isoDate);
+    if (parsed == null) {
+      return isoDate;
+    }
+    final month = _indonesianMonths[parsed.month - 1];
+    return '${parsed.day} $month ${parsed.year}';
+  }
+
+  Future<void> _reloadRecord() async {
+    try {
+      final records = await _storageService.loadRecords();
+      if (!mounted) {
+        return;
+      }
+      final matchIndex = records.indexWhere((item) => item.id == _record.id);
+      if (matchIndex != -1) {
+        setState(() {
+          _record = records[matchIndex];
+        });
+      }
+    } on DebtStorageException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  Future<void> _openEditForm() async {
+    if (_isBusy) {
+      return;
+    }
+    setState(() {
+      _isBusy = true;
+    });
+
+    try {
+      final changed = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => DebtFormPage(
+            themeController: widget.themeController,
+            storageService: _storageService,
+            initialRecord: _record,
+          ),
+        ),
+      );
+      if (changed == true && mounted) {
+        _hasChanges = true;
+        await _reloadRecord();
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isBusy = false;
+        });
+      }
+    }
+  }
+
+  void _popWithResult() {
+    Navigator.of(context).pop(_hasChanges);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+    final isPaid = _record.isPaid;
+
+    final String statusLabel;
+    final Color statusForeground;
+    final Color statusBackground;
+    if (isPaid) {
+      statusLabel = 'Lunas';
+      statusForeground = colors.textSecondary;
+      statusBackground = colors.pill;
+    } else if (_record.isDebt) {
+      statusLabel = 'Utang';
+      statusForeground = colors.debtForeground;
+      statusBackground = colors.debtBackground;
+    } else {
+      statusLabel = 'Piutang';
+      statusForeground = colors.receivableForeground;
+      statusBackground = colors.receivableBackground;
+    }
+
+    return PopScope<bool>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          _popWithResult();
+        }
+      },
+      child: Scaffold(
+        appBar: FloatingAppHeader(
+          title: 'Detail Catatan',
+          showBackButton: true,
+          onBack: _popWithResult,
+          isDarkMode: widget.themeController.isDarkMode,
+          onToggleTheme: widget.themeController.toggleThemeMode,
+        ),
+        body: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: isPaid ? colors.paidSurface : colors.surface,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: colors.divider),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: statusBackground,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              statusLabel,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: statusForeground,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            _formatDate(_record.date),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Rp',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _rupiahNumberFormat.format(_record.amount),
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            color: isPaid
+                                ? colors.textSecondary
+                                : colors.textPrimary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: colors.divider,
+                        ),
+                      ),
+                      _DetailInfoRow(
+                        label: 'Nama Teman',
+                        value: _record.friendName,
+                      ),
+                      const SizedBox(height: 12),
+                      _DetailInfoRow(label: 'Jenis', value: _record.type),
+                      const SizedBox(height: 12),
+                      _DetailInfoRow(
+                        label: 'Tanggal',
+                        value: '${_formatDate(_record.date)} (${_record.date})',
+                      ),
+                      const SizedBox(height: 12),
+                      _DetailInfoRow(
+                        label: 'Status',
+                        value: isPaid ? 'Lunas' : 'Belum Lunas',
+                      ),
+                      const SizedBox(height: 12),
+                      _DetailInfoRow(label: 'Keterangan', value: _record.note),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  height: 52,
+                  child: ElevatedButton.icon(
+                    key: const Key('detail_edit_button'),
+                    onPressed: _isBusy ? null : _openEditForm,
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text(
+                      'Edit Catatan',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DetailInfoRow extends StatelessWidget {
+  const _DetailInfoRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: colors.textSecondary,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: colors.textPrimary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    );
+  }
+}
