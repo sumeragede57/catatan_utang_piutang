@@ -228,6 +228,14 @@ class AppTheme {
           color: colors.textSecondary,
         ),
       ),
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: colors.surface,
+        surfaceTintColor: Colors.transparent,
+        headerBackgroundColor: primary,
+        headerForegroundColor: onPrimary,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        dividerColor: colors.divider,
+      ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: primary,
