@@ -82,7 +82,7 @@ void main() {
       await tester.tap(markPaidBtn);
       await tester.pumpAndSettle();
 
-      expect(find.text('Tandai Lunas?'), findsOneWidget);
+      expect(find.text('Bayar Seluruhnya?'), findsOneWidget);
       await tester.tap(find.byKey(const Key('confirm_mark_paid_button')));
       await tester.pumpAndSettle();
 
@@ -172,7 +172,7 @@ void main() {
     await tester.tap(find.byKey(const Key('detail_mark_paid_button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Tandai Lunas?'), findsOneWidget);
+    expect(find.text('Bayar Seluruhnya?'), findsOneWidget);
     await tester.tap(find.byKey(const Key('confirm_cancel_paid_button')));
     await tester.pumpAndSettle();
 

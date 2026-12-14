@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/debt_record.dart';
@@ -24,6 +25,8 @@ class DebtStorageService {
        _random = random ?? Random();
 
   static const String storageKey = 'debt_records';
+  static final DateFormat _isoDateFormat = DateFormat('yyyy-MM-dd');
+  static final RegExp _datePattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
   final Future<SharedPreferences> Function() _preferencesProvider;
   final Random _random;
@@ -105,12 +108,22 @@ class DebtStorageService {
       );
     }
 
+    if (existing.hasPayments &&
+        (updatedRecord.amount != existing.amount ||
+            updatedRecord.type != existing.type)) {
+      throw const DebtStorageException(
+        'Nominal awal dan jenis transaksi tidak dapat diubah selama masih ada '
+        'riwayat pembayaran. Batalkan pembayaran terlebih dahulu.',
+      );
+    }
+
     final sanitized = existing.copyWith(
       friendName: updatedRecord.friendName,
-      type: updatedRecord.type,
-      amount: updatedRecord.amount,
+      type: existing.hasPayments ? existing.type : updatedRecord.type,
+      amount: existing.hasPayments ? existing.amount : updatedRecord.amount,
       date: updatedRecord.date,
       note: updatedRecord.note,
+      payments: existing.effectivePayments,
     );
     final updatedRecords = List<DebtRecord>.of(currentRecords)
       ..[index] = sanitized;
@@ -118,21 +131,108 @@ class DebtStorageService {
     return updatedRecords;
   }
 
-  Future<DebtRecord> setPaidStatus(
+  Future<DebtRecord> addPayment(
     String recordId, {
-    required bool isPaid,
+    required int amount,
+    required String date,
   }) async {
+    if (amount <= 0) {
+      throw const DebtStorageException(
+        'Nominal pembayaran harus lebih dari 0.',
+      );
+    }
+    if (!_datePattern.hasMatch(date)) {
+      throw const DebtStorageException(
+        'Tanggal pembayaran harus berformat yyyy-MM-dd.',
+      );
+    }
+
     final currentRecords = await loadRecords();
     final index = currentRecords.indexWhere((item) => item.id == recordId);
     if (index == -1) {
       throw const DebtStorageException('Catatan tidak ditemukan.');
     }
 
-    final updatedRecord = currentRecords[index].copyWith(isPaid: isPaid);
+    final existing = currentRecords[index];
+    if (existing.isPaid || existing.remainingAmount <= 0) {
+      throw const DebtStorageException('Catatan ini sudah lunas.');
+    }
+    if (amount > existing.remainingAmount) {
+      throw const DebtStorageException(
+        'Nominal pembayaran tidak boleh melebihi sisa tagihan.',
+      );
+    }
+
+    final existingPayments = existing.effectivePayments;
+    final newPayment = PaymentRecord(
+      id: generateUniquePaymentId(existingPayments),
+      amount: amount,
+      date: date,
+    );
+    final updatedRecord = existing.copyWith(
+      payments: <PaymentRecord>[...existingPayments, newPayment],
+    );
     final updatedRecords = List<DebtRecord>.of(currentRecords)
       ..[index] = updatedRecord;
     await saveRecords(updatedRecords);
     return updatedRecord;
+  }
+
+  Future<DebtRecord> payRemaining(String recordId, {String? date}) async {
+    final currentRecords = await loadRecords();
+    final index = currentRecords.indexWhere((item) => item.id == recordId);
+    if (index == -1) {
+      throw const DebtStorageException('Catatan tidak ditemukan.');
+    }
+
+    final existing = currentRecords[index];
+    if (existing.isPaid || existing.remainingAmount <= 0) {
+      throw const DebtStorageException('Catatan ini sudah lunas.');
+    }
+
+    final paymentDate = date ?? _isoDateFormat.format(DateTime.now());
+    return addPayment(
+      recordId,
+      amount: existing.remainingAmount,
+      date: paymentDate,
+    );
+  }
+
+  Future<DebtRecord> cancelLastPayment(String recordId) async {
+    final currentRecords = await loadRecords();
+    final index = currentRecords.indexWhere((item) => item.id == recordId);
+    if (index == -1) {
+      throw const DebtStorageException('Catatan tidak ditemukan.');
+    }
+
+    final existing = currentRecords[index];
+    final existingPayments = existing.effectivePayments;
+    if (existingPayments.isEmpty) {
+      throw const DebtStorageException(
+        'Belum ada riwayat pembayaran yang dapat dibatalkan.',
+      );
+    }
+
+    final remainingPayments = existingPayments.sublist(
+      0,
+      existingPayments.length - 1,
+    );
+    final updatedRecord = existing.copyWith(payments: remainingPayments);
+    final updatedRecords = List<DebtRecord>.of(currentRecords)
+      ..[index] = updatedRecord;
+    await saveRecords(updatedRecords);
+    return updatedRecord;
+  }
+
+  Future<DebtRecord> setPaidStatus(
+    String recordId, {
+    required bool isPaid,
+    String? date,
+  }) async {
+    if (isPaid) {
+      return payRemaining(recordId, date: date);
+    }
+    return cancelLastPayment(recordId);
   }
 
   String generateUniqueId(Iterable<DebtRecord> existingRecords) {
@@ -141,6 +241,18 @@ class DebtStorageService {
       final timestamp = DateTime.now().microsecondsSinceEpoch;
       final suffix = _random.nextInt(1 << 20).toRadixString(36);
       final candidate = 'rec_${timestamp}_$suffix';
+      if (!existingIds.contains(candidate)) {
+        return candidate;
+      }
+    }
+  }
+
+  String generateUniquePaymentId(Iterable<PaymentRecord> existingPayments) {
+    final existingIds = existingPayments.map((payment) => payment.id).toSet();
+    while (true) {
+      final timestamp = DateTime.now().microsecondsSinceEpoch;
+      final suffix = _random.nextInt(1 << 20).toRadixString(36);
+      final candidate = 'pay_${timestamp}_$suffix';
       if (!existingIds.contains(candidate)) {
         return candidate;
       }

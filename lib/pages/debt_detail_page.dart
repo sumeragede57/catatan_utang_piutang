@@ -55,6 +55,8 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
     _record = widget.record;
   }
 
+  String _formatAmount(int amount) => _rupiahNumberFormat.format(amount);
+
   String _formatDate(String isoDate) {
     final parsed = DateTime.tryParse(isoDate);
     if (parsed == null) {
@@ -117,31 +119,48 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
     }
   }
 
-  Future<void> _markAsPaid() async {
+  Future<void> _recordPayment() async {
     if (_isBusy || _isConfirmDialogOpen || _record.isPaid) {
       return;
     }
 
+    final remaining = _record.remainingAmount;
+    _isConfirmDialogOpen = true;
+    final draft = await showDialog<({int amount, String date})>(
+      context: context,
+      builder: (_) => _RecordPaymentDialog(
+        remainingAmount: remaining,
+        formattedRemaining: _formatAmount(remaining),
+      ),
+    );
+    _isConfirmDialogOpen = false;
+
+    if (draft == null || !mounted) {
+      return;
+    }
+
+    final remainingAfter = remaining - draft.amount;
     _isConfirmDialogOpen = true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Tandai Lunas?'),
+          title: const Text('Konfirmasi Pembayaran?'),
           content: Text(
-            'Tandai catatan ${_record.friendName} sebesar '
-            'Rp${_rupiahNumberFormat.format(_record.amount)} sebagai lunas?',
+            'Simpan pembayaran sebesar Rp${_formatAmount(draft.amount)} '
+            'pada tanggal ${draft.date}?\n'
+            'Sisa tagihan setelah pembayaran: Rp${_formatAmount(remainingAfter)}.',
           ),
           actions: [
             TextButton(
-              key: const Key('confirm_cancel_paid_button'),
+              key: const Key('confirm_cancel_payment_button'),
               onPressed: () => Navigator.of(dialogContext).pop(false),
               child: const Text('Batal'),
             ),
             ElevatedButton(
-              key: const Key('confirm_mark_paid_button'),
+              key: const Key('confirm_save_payment_button'),
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Tandai Lunas'),
+              child: const Text('Simpan'),
             ),
           ],
         );
@@ -158,10 +177,100 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
     });
 
     try {
-      final updatedRecord = await _storageService.setPaidStatus(
+      final updatedRecord = await _storageService.addPayment(
         _record.id,
-        isPaid: true,
+        amount: draft.amount,
+        date: draft.date,
       );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _record = updatedRecord;
+        _hasChanges = true;
+        _isBusy = false;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              updatedRecord.isPaid
+                  ? 'Pembayaran tersimpan. Catatan kini lunas.'
+                  : 'Pembayaran sebesar Rp${_formatAmount(draft.amount)} berhasil dicatat.',
+            ),
+          ),
+        );
+    } on DebtStorageException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isBusy = false;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isBusy = false;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Terjadi kesalahan saat menyimpan pembayaran.'),
+          ),
+        );
+    }
+  }
+
+  Future<void> _payRemaining() async {
+    if (_isBusy || _isConfirmDialogOpen || _record.isPaid) {
+      return;
+    }
+
+    final remaining = _record.remainingAmount;
+    _isConfirmDialogOpen = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Bayar Seluruhnya?'),
+          content: Text(
+            'Catat pembayaran penuh sebesar sisa tagihan '
+            'Rp${_formatAmount(remaining)} untuk ${_record.friendName}?',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('confirm_cancel_paid_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              key: const Key('confirm_mark_paid_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Bayar Seluruhnya'),
+            ),
+          ],
+        );
+      },
+    );
+    _isConfirmDialogOpen = false;
+
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _isBusy = true;
+    });
+
+    try {
+      final updatedRecord = await _storageService.payRemaining(_record.id);
       if (!mounted) {
         return;
       }
@@ -196,38 +305,56 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           const SnackBar(
-            content: Text('Terjadi kesalahan saat memperbarui status lunas.'),
+            content: Text('Terjadi kesalahan saat melunasi catatan.'),
           ),
         );
     }
   }
 
-  Future<void> _cancelPaidStatus() async {
-    if (_isBusy || _isConfirmDialogOpen || !_record.isPaid) {
+  Future<void> _cancelLastPayment({required bool isCancellingFullPaid}) async {
+    if (_isBusy || _isConfirmDialogOpen || !_record.hasPayments) {
       return;
     }
 
+    final lastPayment = _record.effectivePayments.last;
     _isConfirmDialogOpen = true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Batalkan Pelunasan?'),
+          title: Text(
+            isCancellingFullPaid
+                ? 'Batalkan Pelunasan?'
+                : 'Batalkan Pembayaran Terakhir?',
+          ),
           content: Text(
-            'Catatan ${_record.friendName} sebesar '
-            'Rp${_rupiahNumberFormat.format(_record.amount)} akan dikembalikan '
-            'ke status belum lunas, dapat diedit kembali, dan masuk ke ringkasan.',
+            isCancellingFullPaid
+                ? 'Pembayaran terakhir sebesar Rp${_formatAmount(lastPayment.amount)} '
+                      'akan dibatalkan tanpa menghapus riwayat pembayaran sebelumnya. '
+                      'Status dan ringkasan akan dihitung ulang.'
+                : 'Pembayaran terakhir sebesar Rp${_formatAmount(lastPayment.amount)} '
+                      'akan dibatalkan dan sisa tagihan akan bertambah kembali.',
           ),
           actions: [
             TextButton(
-              key: const Key('confirm_cancel_unpaid_button'),
+              key: Key(
+                isCancellingFullPaid
+                    ? 'confirm_cancel_unpaid_button'
+                    : 'confirm_cancel_last_payment_cancel',
+              ),
               onPressed: () => Navigator.of(dialogContext).pop(false),
               child: const Text('Batal'),
             ),
             ElevatedButton(
-              key: const Key('confirm_unpaid_button'),
+              key: Key(
+                isCancellingFullPaid
+                    ? 'confirm_unpaid_button'
+                    : 'confirm_cancel_last_payment_ok',
+              ),
               onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Batalkan Pelunasan'),
+              child: Text(
+                isCancellingFullPaid ? 'Batalkan Pelunasan' : 'Batalkan',
+              ),
             ),
           ],
         );
@@ -244,10 +371,7 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
     });
 
     try {
-      final updatedRecord = await _storageService.setPaidStatus(
-        _record.id,
-        isPaid: false,
-      );
+      final updatedRecord = await _storageService.cancelLastPayment(_record.id);
       if (!mounted) {
         return;
       }
@@ -259,8 +383,12 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
-          const SnackBar(
-            content: Text('Pelunasan catatan berhasil dibatalkan.'),
+          SnackBar(
+            content: Text(
+              isCancellingFullPaid
+                  ? 'Pelunasan catatan berhasil dibatalkan.'
+                  : 'Pembayaran terakhir berhasil dibatalkan.',
+            ),
           ),
         );
     } on DebtStorageException catch (error) {
@@ -284,7 +412,7 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           const SnackBar(
-            content: Text('Terjadi kesalahan saat membatalkan pelunasan.'),
+            content: Text('Terjadi kesalahan saat membatalkan pembayaran.'),
           ),
         );
     }
@@ -304,7 +432,7 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
           title: const Text('Hapus Catatan?'),
           content: Text(
             'Catatan ${_record.friendName} sebesar '
-            'Rp${_rupiahNumberFormat.format(_record.amount)} akan dihapus permanen.',
+            'Rp${_formatAmount(_record.amount)} akan dihapus permanen.',
           ),
           actions: [
             TextButton(
@@ -387,22 +515,23 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
     final isPaid = _record.isPaid;
+    final payments = _record.effectivePayments;
 
-    final String statusLabel;
-    final Color statusForeground;
-    final Color statusBackground;
+    final String typeBadgeLabel;
+    final Color typeBadgeForeground;
+    final Color typeBadgeBackground;
     if (isPaid) {
-      statusLabel = 'Lunas';
-      statusForeground = colors.textSecondary;
-      statusBackground = colors.pill;
+      typeBadgeLabel = 'Lunas';
+      typeBadgeForeground = colors.textSecondary;
+      typeBadgeBackground = colors.pill;
     } else if (_record.isDebt) {
-      statusLabel = 'Utang';
-      statusForeground = colors.debtForeground;
-      statusBackground = colors.debtBackground;
+      typeBadgeLabel = 'Utang';
+      typeBadgeForeground = colors.debtForeground;
+      typeBadgeBackground = colors.debtBackground;
     } else {
-      statusLabel = 'Piutang';
-      statusForeground = colors.receivableForeground;
-      statusBackground = colors.receivableBackground;
+      typeBadgeLabel = 'Piutang';
+      typeBadgeForeground = colors.receivableForeground;
+      typeBadgeBackground = colors.receivableBackground;
     }
 
     return PopScope<bool>(
@@ -423,7 +552,7 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
         body: SafeArea(
           top: false,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -438,7 +567,6 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -446,17 +574,38 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                               vertical: 6,
                             ),
                             decoration: BoxDecoration(
-                              color: statusBackground,
+                              color: typeBadgeBackground,
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
-                              statusLabel,
+                              typeBadgeLabel,
                               style: theme.textTheme.labelMedium?.copyWith(
-                                color: statusForeground,
+                                color: typeBadgeForeground,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
+                          if (_record.isPartiallyPaid) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.pill,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                'Dibayar Sebagian',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const Spacer(),
                           Text(
                             _formatDate(_record.date),
                             style: theme.textTheme.bodySmall?.copyWith(
@@ -466,6 +615,14 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                         ],
                       ),
                       const SizedBox(height: 16),
+                      Text(
+                        isPaid ? 'Nominal Awal (Lunas)' : 'Sisa Tagihan',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: colors.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
                       Text(
                         'Rp',
                         style: theme.textTheme.labelMedium?.copyWith(
@@ -477,12 +634,78 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          _rupiahNumberFormat.format(_record.amount),
+                          _formatAmount(
+                            isPaid ? _record.amount : _record.remainingAmount,
+                          ),
+                          key: const Key('detail_hero_amount'),
                           style: theme.textTheme.headlineMedium?.copyWith(
                             color: isPaid
                                 ? colors.textSecondary
                                 : colors.textPrimary,
                             fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _PaymentMetricTile(
+                              tileKey: const Key('detail_original_amount'),
+                              label: 'Nominal Awal',
+                              value: 'Rp${_formatAmount(_record.amount)}',
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _PaymentMetricTile(
+                              tileKey: const Key('detail_total_paid'),
+                              label: 'Sudah Dibayar',
+                              value: 'Rp${_formatAmount(_record.totalPaid)}',
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _PaymentMetricTile(
+                              tileKey: const Key('detail_remaining_amount'),
+                              label: 'Sisa Tagihan',
+                              value:
+                                  'Rp${_formatAmount(_record.remainingAmount)}',
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Progress Pembayaran',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: colors.textSecondary,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          Text(
+                            '${_record.paymentPercentage}%',
+                            key: const Key('detail_payment_percentage'),
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(
+                          key: const Key('detail_payment_progress'),
+                          value: _record.paymentProgress,
+                          minHeight: 8,
+                          backgroundColor: colors.pill,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            theme.colorScheme.primary,
                           ),
                         ),
                       ),
@@ -507,8 +730,8 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                       ),
                       const SizedBox(height: 12),
                       _DetailInfoRow(
-                        label: 'Status',
-                        value: isPaid ? 'Lunas' : 'Belum Lunas',
+                        label: 'Status Pembayaran',
+                        value: _record.statusLabel,
                       ),
                       const SizedBox(height: 12),
                       _DetailInfoRow(label: 'Keterangan', value: _record.note),
@@ -548,17 +771,48 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                   ),
                 ],
                 const SizedBox(height: 16),
-                Row(
-                  key: const Key('detail_action_row'),
-                  children: [
-                    if (!isPaid) ...[
+                if (!isPaid) ...[
+                  Row(
+                    key: const Key('detail_payment_action_row'),
+                    children: [
                       Expanded(
                         child: SizedBox(
                           height: 48,
                           child: ElevatedButton(
-                            key: const Key('detail_mark_paid_button'),
-                            onPressed: _isBusy ? null : _markAsPaid,
+                            key: const Key('detail_record_payment_button'),
+                            onPressed: _isBusy ? null : _recordPayment,
                             style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
+                            child: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.payments_outlined, size: 18),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Catat Pembayaran',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: SizedBox(
+                          height: 48,
+                          child: OutlinedButton(
+                            key: const Key('detail_mark_paid_button'),
+                            onPressed: _isBusy ? null : _payRemaining,
+                            style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
                               ),
@@ -574,7 +828,7 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                                   ),
                                   SizedBox(width: 6),
                                   Text(
-                                    'Lunas',
+                                    'Bayar Seluruhnya',
                                     style: TextStyle(
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -585,7 +839,14 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Row(
+                  key: const Key('detail_action_row'),
+                  children: [
+                    if (!isPaid)
                       Expanded(
                         child: SizedBox(
                           height: 48,
@@ -615,15 +876,19 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                             ),
                           ),
                         ),
-                      ),
-                    ] else ...[
+                      )
+                    else
                       Expanded(
                         flex: 2,
                         child: SizedBox(
                           height: 48,
                           child: OutlinedButton(
                             key: const Key('detail_cancel_paid_button'),
-                            onPressed: _isBusy ? null : _cancelPaidStatus,
+                            onPressed: _isBusy
+                                ? null
+                                : () => _cancelLastPayment(
+                                    isCancellingFullPaid: true,
+                                  ),
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 12,
@@ -648,7 +913,6 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                           ),
                         ),
                       ),
-                    ],
                     const SizedBox(width: 8),
                     Expanded(
                       child: SizedBox(
@@ -685,11 +949,361 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 16),
+                Container(
+                  key: const Key('detail_payment_history_card'),
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: colors.divider),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Riwayat Pembayaran',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.pill,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${payments.length}x',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      if (payments.isEmpty)
+                        Text(
+                          'Belum ada pembayaran tercatat.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        )
+                      else ...[
+                        for (var i = 0; i < payments.length; i++) ...[
+                          _PaymentHistoryRow(
+                            index: i + 1,
+                            amountText:
+                                'Rp${_formatAmount(payments[i].amount)}',
+                            dateText: payments[i].hasDate
+                                ? _formatDate(payments[i].date!)
+                                : 'Tanggal historis tidak tercatat',
+                          ),
+                          if (i != payments.length - 1)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              child: Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: colors.divider,
+                              ),
+                            ),
+                        ],
+                        if (!isPaid) ...[
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            height: 44,
+                            child: OutlinedButton.icon(
+                              key: const Key(
+                                'detail_cancel_last_payment_button',
+                              ),
+                              onPressed: _isBusy
+                                  ? null
+                                  : () => _cancelLastPayment(
+                                      isCancellingFullPaid: false,
+                                    ),
+                              icon: const Icon(Icons.undo_rounded, size: 18),
+                              label: const Text(
+                                'Batalkan Pembayaran Terakhir',
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _RecordPaymentDialog extends StatefulWidget {
+  const _RecordPaymentDialog({
+    required this.remainingAmount,
+    required this.formattedRemaining,
+  });
+
+  final int remainingAmount;
+  final String formattedRemaining;
+
+  @override
+  State<_RecordPaymentDialog> createState() => _RecordPaymentDialogState();
+}
+
+class _RecordPaymentDialogState extends State<_RecordPaymentDialog> {
+  static final DateFormat _isoDateFormat = DateFormat('yyyy-MM-dd');
+
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  final TextEditingController _amountController = TextEditingController();
+  late final TextEditingController _dateController;
+  DateTime _selectedDate = DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _dateController = TextEditingController(
+      text: _isoDateFormat.format(_selectedDate),
+    );
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _dateController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: 'Pilih Tanggal Pembayaran',
+      cancelText: 'Batal',
+      confirmText: 'Pilih',
+    );
+    if (picked == null || !mounted) {
+      return;
+    }
+    setState(() {
+      _selectedDate = picked;
+      _dateController.text = _isoDateFormat.format(picked);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Catat Pembayaran'),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Sisa tagihan: Rp${widget.formattedRemaining}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('payment_amount_field'),
+                controller: _amountController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Nominal Pembayaran',
+                  hintText: 'Contoh: 50000',
+                  prefixText: 'Rp ',
+                ),
+                validator: (value) {
+                  final trimmed = value?.trim() ?? '';
+                  if (trimmed.isEmpty) {
+                    return 'Nominal pembayaran wajib diisi.';
+                  }
+                  final parsed = int.tryParse(trimmed);
+                  if (parsed == null) {
+                    return 'Nominal harus berupa angka bulat.';
+                  }
+                  if (parsed <= 0) {
+                    return 'Nominal harus lebih dari 0.';
+                  }
+                  if (parsed > widget.remainingAmount) {
+                    return 'Nominal melebihi sisa tagihan (Rp${widget.formattedRemaining}).';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('payment_date_field'),
+                controller: _dateController,
+                readOnly: true,
+                onTap: _pickDate,
+                decoration: const InputDecoration(
+                  labelText: 'Tanggal Pembayaran',
+                  suffixIcon: Icon(Icons.calendar_today_outlined),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const Key('payment_dialog_cancel_button'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Batal'),
+        ),
+        ElevatedButton(
+          key: const Key('payment_dialog_next_button'),
+          onPressed: () {
+            if (!(_formKey.currentState?.validate() ?? false)) {
+              return;
+            }
+            Navigator.of(context).pop((
+              amount: int.parse(_amountController.text.trim()),
+              date: _dateController.text.trim(),
+            ));
+          },
+          child: const Text('Lanjut'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PaymentMetricTile extends StatelessWidget {
+  const _PaymentMetricTile({
+    required this.tileKey,
+    required this.label,
+    required this.value,
+  });
+
+  final Key tileKey;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+
+    return Container(
+      key: tileKey,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: colors.background,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.divider),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PaymentHistoryRow extends StatelessWidget {
+  const _PaymentHistoryRow({
+    required this.index,
+    required this.amountText,
+    required this.dateText,
+  });
+
+  final int index;
+  final String amountText;
+  final String dateText;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = AppTheme.colorsOf(context);
+
+    return Row(
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: colors.pill, shape: BoxShape.circle),
+          child: Text(
+            '$index',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Pembayaran #$index',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(
+                dateText,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          amountText,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
     );
   }
 }

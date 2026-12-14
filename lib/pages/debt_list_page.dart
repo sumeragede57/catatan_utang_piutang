@@ -115,11 +115,11 @@ class _DebtListPageState extends State<DebtListPage> {
 
   int get _totalUnpaidDebt => _records
       .where((record) => record.isDebt && !record.isPaid)
-      .fold<int>(0, (sum, record) => sum + record.amount);
+      .fold<int>(0, (sum, record) => sum + record.remainingAmount);
 
   int get _totalUnpaidReceivable => _records
       .where((record) => record.isReceivable && !record.isPaid)
-      .fold<int>(0, (sum, record) => sum + record.amount);
+      .fold<int>(0, (sum, record) => sum + record.remainingAmount);
 
   List<DebtRecord> get _filteredRecords {
     final query = _searchQuery.trim().toLowerCase();
@@ -461,7 +461,9 @@ class _DebtListPageState extends State<DebtListPage> {
             },
             child: _DebtRecordCard(
               record: record,
-              formattedAmountNumber: _formatAmountNumber(record.amount),
+              formattedAmountNumber: _formatAmountNumber(
+                record.isPaid ? record.amount : record.remainingAmount,
+              ),
               formattedDate: _formatDate(record.date),
               onTap: () => _handleOpenDetail(record),
             ),
@@ -948,33 +950,59 @@ class _DebtRecordCard extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: statusBackground,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        statusLabel,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: statusForeground,
-                          fontWeight: FontWeight.w600,
-                        ),
+                    Flexible(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: statusBackground,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              statusLabel,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: statusForeground,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (record.isPartiallyPaid)
+                            Container(
+                              key: Key('partial_badge_${record.id}'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.pill,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                'Dibayar Sebagian',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: colors.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        formattedDate,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: secondaryTextColor,
-                        ),
+                    Text(
+                      formattedDate,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: secondaryTextColor,
                       ),
                     ),
                   ],

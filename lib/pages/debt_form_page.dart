@@ -43,6 +43,8 @@ class _DebtFormPageState extends State<DebtFormPage> {
   bool _isSaving = false;
 
   bool get _isReadOnlyPaid => widget.initialRecord?.isPaid == true;
+  bool get _hasLockedFinancialFields =>
+      widget.initialRecord?.hasPayments == true && !_isReadOnlyPaid;
   bool get _isFormDisabled => _isSaving || _isReadOnlyPaid;
 
   @override
@@ -352,6 +354,34 @@ class _DebtFormPageState extends State<DebtFormPage> {
                       ),
                     ),
                     const SizedBox(height: 16),
+                  ] else if (_hasLockedFinancialFields) ...[
+                    Container(
+                      key: const Key('form_partial_lock_banner'),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: colors.pill,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.lock_outline_rounded,
+                            size: 18,
+                            color: colors.textSecondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Nominal awal dan jenis transaksi terkunci selama ada riwayat pembayaran. Batalkan pembayaran terlebih dahulu untuk mengubahnya.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
                   ],
                   Text(
                     'Nama Teman',
@@ -390,7 +420,9 @@ class _DebtFormPageState extends State<DebtFormPage> {
                     child: RadioGroup<String>(
                       groupValue: _selectedType,
                       onChanged: (value) {
-                        if (_isFormDisabled || value == null) {
+                        if (_isFormDisabled ||
+                            _hasLockedFinancialFields ||
+                            value == null) {
                           return;
                         }
                         setState(() {
@@ -402,6 +434,8 @@ class _DebtFormPageState extends State<DebtFormPage> {
                           RadioListTile<String>(
                             key: const Key('radio_saya_berutang'),
                             value: DebtRecord.typeSayaBerutang,
+                            enabled:
+                                !_isFormDisabled && !_hasLockedFinancialFields,
                             title: const Text(DebtRecord.typeSayaBerutang),
                             activeColor: theme.colorScheme.primary,
                             contentPadding: const EdgeInsets.symmetric(
@@ -416,6 +450,8 @@ class _DebtFormPageState extends State<DebtFormPage> {
                           RadioListTile<String>(
                             key: const Key('radio_teman_berutang'),
                             value: DebtRecord.typeTemanBerutang,
+                            enabled:
+                                !_isFormDisabled && !_hasLockedFinancialFields,
                             title: const Text(DebtRecord.typeTemanBerutang),
                             activeColor: theme.colorScheme.primary,
                             contentPadding: const EdgeInsets.symmetric(
@@ -438,7 +474,7 @@ class _DebtFormPageState extends State<DebtFormPage> {
                   TextFormField(
                     key: const Key('form_amount'),
                     controller: _amountController,
-                    enabled: !_isFormDisabled,
+                    enabled: !_isFormDisabled && !_hasLockedFinancialFields,
                     keyboardType: TextInputType.number,
                     textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
