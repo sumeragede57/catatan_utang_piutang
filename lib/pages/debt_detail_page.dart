@@ -176,6 +176,11 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
         _hasChanges = true;
         _isBusy = false;
       });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Catatan berhasil ditandai lunas.')),
+        );
     } on DebtStorageException catch (error) {
       if (!mounted) {
         return;
@@ -257,6 +262,11 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
       if (!mounted) {
         return;
       }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('Catatan berhasil dihapus.')),
+        );
       Navigator.of(context).pop(true);
     } on DebtStorageException catch (error) {
       if (!mounted) {
@@ -286,6 +296,7 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
   }
 
   void _popWithResult() {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     Navigator.of(context).pop(_hasChanges);
   }
 
@@ -422,53 +433,107 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                     ],
                   ),
                 ),
-                if (!isPaid) ...[
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    height: 52,
-                    child: ElevatedButton.icon(
-                      key: const Key('detail_mark_paid_button'),
-                      onPressed: _isBusy ? null : _markAsPaid,
-                      icon: const Icon(Icons.check_circle_outline_rounded),
-                      label: const Text(
-                        'Tandai Lunas',
-                        style: TextStyle(fontWeight: FontWeight.w600),
+                const SizedBox(height: 16),
+                Row(
+                  key: const Key('detail_action_row'),
+                  children: [
+                    if (!isPaid) ...[
+                      Expanded(
+                        child: SizedBox(
+                          height: 48,
+                          child: ElevatedButton(
+                            key: const Key('detail_mark_paid_button'),
+                            onPressed: _isBusy ? null : _markAsPaid,
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
+                            child: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.check_circle_outline_rounded,
+                                    size: 18,
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Lunas',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: SizedBox(
+                        height: 48,
+                        child: OutlinedButton(
+                          key: const Key('detail_edit_button'),
+                          onPressed: _isBusy ? null : _openEditForm,
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          child: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.edit_outlined, size: 18),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Edit',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 52,
-                  child: OutlinedButton.icon(
-                    key: const Key('detail_edit_button'),
-                    onPressed: _isBusy ? null : _openEditForm,
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text(
-                      'Edit Catatan',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 52,
-                  child: OutlinedButton.icon(
-                    key: const Key('detail_delete_button'),
-                    onPressed: _isBusy ? null : _deleteRecord,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.debtForeground,
-                      backgroundColor: colors.debtBackground,
-                      side: BorderSide(
-                        color: colors.debtForeground.withValues(alpha: 0.3),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SizedBox(
+                        height: 48,
+                        child: OutlinedButton(
+                          key: const Key('detail_delete_button'),
+                          onPressed: _isBusy ? null : _deleteRecord,
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            foregroundColor: colors.debtForeground,
+                            backgroundColor: colors.debtBackground,
+                            side: BorderSide(
+                              color: colors.debtForeground.withValues(
+                                alpha: 0.3,
+                              ),
+                            ),
+                          ),
+                          child: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.delete_outline_rounded, size: 18),
+                                SizedBox(width: 6),
+                                Text(
+                                  'Hapus',
+                                  style: TextStyle(fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    icon: const Icon(Icons.delete_outline_rounded),
-                    label: const Text(
-                      'Hapus Catatan',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
+                  ],
                 ),
               ],
             ),

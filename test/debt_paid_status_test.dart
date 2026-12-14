@@ -88,6 +88,7 @@ void main() {
 
       // Tombol Tandai Lunas hilang setelah lunas.
       expect(find.byKey(const Key('detail_mark_paid_button')), findsNothing);
+      expect(find.text('Catatan berhasil ditandai lunas.'), findsOneWidget);
       expect(find.text('Lunas'), findsWidgets);
 
       // Kembali ke daftar: utang Rp0, piutang tetap Rp250.000, card utang abu-abu.

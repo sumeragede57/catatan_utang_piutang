@@ -246,6 +246,17 @@ class _DebtFormPageState extends State<DebtFormPage> {
       if (!mounted) {
         return;
       }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              existing != null
+                  ? 'Perubahan catatan berhasil disimpan.'
+                  : 'Catatan berhasil ditambahkan.',
+            ),
+          ),
+        );
       Navigator.of(context).pop(true);
     } on DebtStorageException catch (error) {
       if (!mounted) {

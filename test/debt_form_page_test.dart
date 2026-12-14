@@ -74,6 +74,7 @@ void main() {
 
       expect(find.byType(DebtFormPage), findsNothing);
       expect(find.byType(DebtListPage), findsOneWidget);
+      expect(find.text('Catatan berhasil ditambahkan.'), findsOneWidget);
       expect(find.text('Raka'), findsOneWidget);
       expect(find.text('150.000'), findsOneWidget);
       expect(

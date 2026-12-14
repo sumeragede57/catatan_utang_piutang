@@ -61,6 +61,8 @@ class _DebtListPageState extends State<DebtListPage> {
   String _searchQuery = '';
   bool _isLoading = true;
   bool _isDeleting = false;
+  bool _isDebtAmountHidden = false;
+  bool _isReceivableAmountHidden = false;
   String? _errorMessage;
   List<DebtRecord>? _pendingDeletedSnapshot;
 
@@ -306,6 +308,18 @@ class _DebtListPageState extends State<DebtListPage> {
                 debtTotalText: 'Rp${_formatAmountNumber(_totalUnpaidDebt)}',
                 receivableTotalText:
                     'Rp${_formatAmountNumber(_totalUnpaidReceivable)}',
+                isDebtHidden: _isDebtAmountHidden,
+                isReceivableHidden: _isReceivableAmountHidden,
+                onToggleDebtHidden: () {
+                  setState(() {
+                    _isDebtAmountHidden = !_isDebtAmountHidden;
+                  });
+                },
+                onToggleReceivableHidden: () {
+                  setState(() {
+                    _isReceivableAmountHidden = !_isReceivableAmountHidden;
+                  });
+                },
               ),
             ),
             const SizedBox(height: 12),
@@ -439,6 +453,11 @@ class _DebtListPageState extends State<DebtListPage> {
               setState(() {
                 _records = nextRecords;
               });
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  const SnackBar(content: Text('Catatan berhasil dihapus.')),
+                );
             },
             child: _DebtRecordCard(
               record: record,
@@ -457,10 +476,18 @@ class _SummaryRow extends StatelessWidget {
   const _SummaryRow({
     required this.debtTotalText,
     required this.receivableTotalText,
+    required this.isDebtHidden,
+    required this.isReceivableHidden,
+    required this.onToggleDebtHidden,
+    required this.onToggleReceivableHidden,
   });
 
   final String debtTotalText;
   final String receivableTotalText;
+  final bool isDebtHidden;
+  final bool isReceivableHidden;
+  final VoidCallback onToggleDebtHidden;
+  final VoidCallback onToggleReceivableHidden;
 
   @override
   Widget build(BuildContext context) {
@@ -471,8 +498,11 @@ class _SummaryRow extends StatelessWidget {
         Expanded(
           child: _SummaryCard(
             cardKey: const Key('summary_debt_card'),
+            toggleKey: const Key('toggle_hide_debt_amount'),
             label: 'Utang saya',
             amountText: debtTotalText,
+            isHidden: isDebtHidden,
+            onToggleHidden: onToggleDebtHidden,
             accentColor: colors.debtForeground,
             badgeBackground: colors.debtBackground,
           ),
@@ -481,8 +511,11 @@ class _SummaryRow extends StatelessWidget {
         Expanded(
           child: _SummaryCard(
             cardKey: const Key('summary_receivable_card'),
+            toggleKey: const Key('toggle_hide_receivable_amount'),
             label: 'Piutang saya',
             amountText: receivableTotalText,
+            isHidden: isReceivableHidden,
+            onToggleHidden: onToggleReceivableHidden,
             accentColor: colors.receivableForeground,
             badgeBackground: colors.receivableBackground,
           ),
@@ -495,15 +528,21 @@ class _SummaryRow extends StatelessWidget {
 class _SummaryCard extends StatelessWidget {
   const _SummaryCard({
     required this.cardKey,
+    required this.toggleKey,
     required this.label,
     required this.amountText,
+    required this.isHidden,
+    required this.onToggleHidden,
     required this.accentColor,
     required this.badgeBackground,
   });
 
   final Key cardKey;
+  final Key toggleKey;
   final String label;
   final String amountText;
+  final bool isHidden;
+  final VoidCallback onToggleHidden;
   final Color accentColor;
   final Color badgeBackground;
 
@@ -553,6 +592,27 @@ class _SummaryCard extends StatelessWidget {
                   ),
                 ),
               ),
+              Tooltip(
+                message: isHidden ? 'Tampilkan nominal' : 'Sembunyikan nominal',
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    key: toggleKey,
+                    onTap: onToggleHidden,
+                    borderRadius: BorderRadius.circular(999),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        isHidden
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 16,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -560,7 +620,7 @@ class _SummaryCard extends StatelessWidget {
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
-              amountText,
+              isHidden ? 'Rp••••••' : amountText,
               maxLines: 1,
               style: theme.textTheme.titleMedium?.copyWith(
                 color: colors.textPrimary,
@@ -653,21 +713,22 @@ class _FilterPills extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppTheme.colorsOf(context);
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
         children: [
           for (final filter in DebtFilter.values) ...[
-            _FilterPillItem(
-              pillKey: Key('filter_${filter.name}'),
-              label: _labelFor(filter),
-              selected: selectedFilter == filter,
-              selectedBackground: theme.colorScheme.primary,
-              selectedForeground: theme.colorScheme.onPrimary,
-              unselectedBackground: colors.pill,
-              unselectedForeground: colors.textPrimary,
-              onTap: () => onSelected(filter),
+            Expanded(
+              child: _FilterPillItem(
+                pillKey: Key('filter_${filter.name}'),
+                label: _labelFor(filter),
+                selected: selectedFilter == filter,
+                selectedBackground: theme.colorScheme.primary,
+                selectedForeground: theme.colorScheme.onPrimary,
+                unselectedBackground: colors.pill,
+                unselectedForeground: colors.textPrimary,
+                onTap: () => onSelected(filter),
+              ),
             ),
             if (filter != DebtFilter.values.last) const SizedBox(width: 8),
           ],
@@ -708,12 +769,18 @@ class _FilterPillItem extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(999),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Text(
-            label,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: selected ? selectedForeground : unselectedForeground,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: selected ? selectedForeground : unselectedForeground,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
             ),
           ),
         ),
@@ -790,80 +857,85 @@ class _DebtRecordCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: colors.pill,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Icon(
-                        Icons.receipt_long_outlined,
-                        size: 20,
-                        color: primaryTextColor,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 3,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            record.friendName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              color: primaryTextColor,
-                              fontWeight: FontWeight.w700,
-                            ),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: colors.pill,
+                            borderRadius: BorderRadius.circular(14),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            record.note,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: secondaryTextColor,
-                              height: 1.3,
-                            ),
+                          child: Icon(
+                            Icons.receipt_long_outlined,
+                            size: 20,
+                            color: primaryTextColor,
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Flexible(
-                      flex: 2,
-                      child: Column(
-                        key: Key('amount_column_${record.id}'),
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            'Rp',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: secondaryTextColor,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              formattedAmountNumber,
-                              maxLines: 1,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                color: primaryTextColor,
-                                fontWeight: FontWeight.w800,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                record.friendName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: primaryTextColor,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
+                              const SizedBox(height: 4),
+                              Text(
+                                record.note,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: secondaryTextColor,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
+                        ),
+                        const SizedBox(width: 12),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: constraints.maxWidth * 0.42,
+                          ),
+                          child: Column(
+                            key: Key('amount_column_${record.id}'),
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                'Rp',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: secondaryTextColor,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerRight,
+                                child: Text(
+                                  formattedAmountNumber,
+                                  maxLines: 1,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    color: primaryTextColor,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),

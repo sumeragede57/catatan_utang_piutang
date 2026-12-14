@@ -305,4 +305,73 @@ void main() {
       expect(prefs.getString(DebtStorageService.storageKey), corruptRaw);
     },
   );
+
+  testWidgets(
+    'Fitur hide/show menyembunyikan dan menampilkan kembali jumlah utang dan piutang',
+    (WidgetTester tester) async {
+      const records = <DebtRecord>[
+        DebtRecord(
+          id: 'rec_h1',
+          friendName: 'Made',
+          type: DebtRecord.typeSayaBerutang,
+          amount: 100000,
+          date: '2026-12-14',
+          note: 'Makan',
+        ),
+        DebtRecord(
+          id: 'rec_h2',
+          friendName: 'Putu',
+          type: DebtRecord.typeTemanBerutang,
+          amount: 250000,
+          date: '2026-12-13',
+          note: 'Buku',
+        ),
+      ];
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        DebtStorageService.storageKey: jsonEncode(
+          records.map((r) => r.toJson()).toList(),
+        ),
+      });
+
+      final controller = AppThemeController();
+      await controller.loadThemeMode();
+
+      await tester.pumpWidget(
+        CatatanUtangPiutangApp(themeController: controller),
+      );
+      await tester.pumpAndSettle();
+
+      // Awalnya nominal tampil.
+      expect(find.text('Rp100.000'), findsOneWidget);
+      expect(find.text('Rp250.000'), findsOneWidget);
+
+      // Sembunyikan nominal Utang saya.
+      await tester.tap(find.byKey(const Key('toggle_hide_debt_amount')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('summary_debt_card')),
+          matching: find.text('Rp••••••'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Rp250.000'), findsOneWidget);
+
+      // Sembunyikan nominal Piutang saya.
+      await tester.tap(find.byKey(const Key('toggle_hide_receivable_amount')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('summary_receivable_card')),
+          matching: find.text('Rp••••••'),
+        ),
+        findsOneWidget,
+      );
+
+      // Tampilkan kembali nominal Utang saya.
+      await tester.tap(find.byKey(const Key('toggle_hide_debt_amount')));
+      await tester.pumpAndSettle();
+      expect(find.text('Rp100.000'), findsOneWidget);
+    },
+  );
 }

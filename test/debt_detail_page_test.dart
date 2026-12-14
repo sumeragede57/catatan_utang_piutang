@@ -58,6 +58,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(DebtDetailPage), findsOneWidget);
+      expect(find.byKey(const Key('detail_action_row')), findsOneWidget);
       expect(find.text('Made'), findsOneWidget);
       expect(find.text('100.000'), findsOneWidget);
       expect(find.text('Patungan makan siang'), findsOneWidget);
@@ -96,6 +97,7 @@ void main() {
 
       // Detail terbarui langsung dengan data baru.
       expect(find.byType(DebtDetailPage), findsOneWidget);
+      expect(find.text('Perubahan catatan berhasil disimpan.'), findsOneWidget);
       expect(find.text('Made Wijaya'), findsOneWidget);
       expect(find.text('175.000'), findsOneWidget);
       expect(find.text('Patungan makan siang + kopi'), findsOneWidget);

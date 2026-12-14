@@ -128,6 +128,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(DebtListPage), findsOneWidget);
+      expect(find.text('Catatan berhasil dihapus.'), findsOneWidget);
       expect(find.text('Made'), findsNothing);
       expect(find.text('Putu'), findsOneWidget);
       expect(
