@@ -203,6 +203,88 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
     }
   }
 
+  Future<void> _deleteRecord() async {
+    if (_isBusy || _isConfirmDialogOpen) {
+      return;
+    }
+
+    _isConfirmDialogOpen = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colors = AppTheme.colorsOf(dialogContext);
+        return AlertDialog(
+          title: const Text('Hapus Catatan?'),
+          content: Text(
+            'Catatan ${_record.friendName} sebesar '
+            'Rp${_rupiahNumberFormat.format(_record.amount)} akan dihapus permanen.',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('confirm_cancel_delete_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              key: const Key('confirm_delete_button'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.debtBackground,
+                foregroundColor: colors.debtForeground,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Hapus'),
+            ),
+          ],
+        );
+      },
+    );
+    _isConfirmDialogOpen = false;
+
+    if (confirmed != true || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _isBusy = true;
+    });
+
+    try {
+      final records = await _storageService.loadRecords();
+      final updatedRecords = records
+          .where((item) => item.id != _record.id)
+          .toList(growable: false);
+      await _storageService.saveRecords(updatedRecords);
+      if (!mounted) {
+        return;
+      }
+      Navigator.of(context).pop(true);
+    } on DebtStorageException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isBusy = false;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isBusy = false;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Terjadi kesalahan saat menghapus catatan.'),
+          ),
+        );
+    }
+  }
+
   void _popWithResult() {
     Navigator.of(context).pop(_hasChanges);
   }
@@ -364,6 +446,26 @@ class _DebtDetailPageState extends State<DebtDetailPage> {
                     icon: const Icon(Icons.edit_outlined),
                     label: const Text(
                       'Edit Catatan',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 52,
+                  child: OutlinedButton.icon(
+                    key: const Key('detail_delete_button'),
+                    onPressed: _isBusy ? null : _deleteRecord,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.debtForeground,
+                      backgroundColor: colors.debtBackground,
+                      side: BorderSide(
+                        color: colors.debtForeground.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    label: const Text(
+                      'Hapus Catatan',
                       style: TextStyle(fontWeight: FontWeight.w600),
                     ),
                   ),

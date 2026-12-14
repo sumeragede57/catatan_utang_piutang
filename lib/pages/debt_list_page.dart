@@ -60,7 +60,9 @@ class _DebtListPageState extends State<DebtListPage> {
   DebtFilter _selectedFilter = DebtFilter.semua;
   String _searchQuery = '';
   bool _isLoading = true;
+  bool _isDeleting = false;
   String? _errorMessage;
+  List<DebtRecord>? _pendingDeletedSnapshot;
 
   @override
   void initState() {
@@ -206,6 +208,77 @@ class _DebtListPageState extends State<DebtListPage> {
     }
   }
 
+  Future<bool> _confirmAndDeleteRecord(DebtRecord record) async {
+    if (_isDeleting) {
+      return false;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final colors = AppTheme.colorsOf(dialogContext);
+        return AlertDialog(
+          title: const Text('Hapus Catatan?'),
+          content: Text(
+            'Catatan ${record.friendName} sebesar '
+            'Rp${_formatAmountNumber(record.amount)} akan dihapus permanen.',
+          ),
+          actions: [
+            TextButton(
+              key: const Key('confirm_cancel_delete_button'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Batal'),
+            ),
+            ElevatedButton(
+              key: const Key('confirm_delete_button'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.debtBackground,
+                foregroundColor: colors.debtForeground,
+              ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Hapus'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !mounted) {
+      return false;
+    }
+
+    _isDeleting = true;
+    try {
+      final latestRecords = await _storageService.loadRecords();
+      final updatedRecords = latestRecords
+          .where((item) => item.id != record.id)
+          .toList(growable: false);
+      await _storageService.saveRecords(updatedRecords);
+      _pendingDeletedSnapshot = updatedRecords;
+      return true;
+    } on DebtStorageException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(error.message)));
+      }
+      return false;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Terjadi kesalahan saat menghapus catatan.'),
+            ),
+          );
+      }
+      return false;
+    } finally {
+      _isDeleting = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppTheme.colorsOf(context);
@@ -327,11 +400,52 @@ class _DebtListPageState extends State<DebtListPage> {
           padding: EdgeInsets.only(
             bottom: index == filtered.length - 1 ? 0 : 12,
           ),
-          child: _DebtRecordCard(
-            record: record,
-            formattedAmountNumber: _formatAmountNumber(record.amount),
-            formattedDate: _formatDate(record.date),
-            onTap: () => _handleOpenDetail(record),
+          child: Dismissible(
+            key: ValueKey<String>('dismiss_${record.id}'),
+            direction: DismissDirection.endToStart,
+            background: Container(
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              decoration: BoxDecoration(
+                color: colors.debtBackground,
+                borderRadius: BorderRadius.circular(24),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.delete_outline_rounded,
+                    color: colors.debtForeground,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Hapus',
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: colors.debtForeground,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            confirmDismiss: (_) => _confirmAndDeleteRecord(record),
+            onDismissed: (_) {
+              final nextRecords =
+                  _pendingDeletedSnapshot ??
+                  _records
+                      .where((item) => item.id != record.id)
+                      .toList(growable: false);
+              _pendingDeletedSnapshot = null;
+              setState(() {
+                _records = nextRecords;
+              });
+            },
+            child: _DebtRecordCard(
+              record: record,
+              formattedAmountNumber: _formatAmountNumber(record.amount),
+              formattedDate: _formatDate(record.date),
+              onTap: () => _handleOpenDetail(record),
+            ),
           ),
         );
       },
